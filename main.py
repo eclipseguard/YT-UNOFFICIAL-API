@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+import logging
 from pathlib import Path
 from time import time
 import re
@@ -120,6 +121,7 @@ class SongRecord(BaseModel):
     artists: ArtistGroups
     image: list[ImageItem] = Field(default_factory=list)
     downloadUrl: list[AudioFormat] = Field(default_factory=list)
+    playability: dict[str, Any] = Field(default_factory=dict)
 
 
 class SongLookupResponse(BaseModel):
@@ -147,6 +149,7 @@ app = FastAPI(
         {"name": "Songs", "description": "Retrieve song details and resolve temporary audio URLs."},
     ],
 )
+logger = logging.getLogger(__name__)
 
 
 @app.middleware("http")
@@ -247,6 +250,16 @@ def audio_formats(video_id: str) -> list[dict[str, Any]]:
         video = YouTube(f"https://www.youtube.com/watch?v={video_id}")
         streams = list(video.streams.filter(only_audio=True))
     except Exception as exc:
+        logger.exception("Audio format resolution failed for video %s", video_id)
+        message = str(exc).lower()
+        if "sign in to confirm" in message or "not a bot" in message:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "youtube_login_required",
+                    "message": "YouTube requires sign-in for this request; the server could not resolve an audio URL.",
+                },
+            ) from exc
         raise HTTPException(
             status_code=502,
             detail={"code": "audio_resolution_failed", "message": "Could not resolve audio formats for this video."},
@@ -276,11 +289,50 @@ def audio_formats(video_id: str) -> list[dict[str, Any]]:
     return formats
 
 
+def song_metadata(video_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Fetch player metadata, falling back to public catalog search metadata."""
+    player_result: dict[str, Any] = {}
+    try:
+        candidate = music_client().get_song(video_id)
+        if isinstance(candidate, dict):
+            player_result = candidate
+    except Exception:
+        logger.exception("YouTube Music metadata lookup failed for video %s", video_id)
+
+    details = player_result.get("videoDetails") or {}
+    if details.get("title"):
+        return details, player_result.get("playabilityStatus") or {}
+
+    try:
+        matches = music_client().search(video_id, filter="songs", limit=10)
+        match = next(
+            (item for item in matches if isinstance(item, dict) and item.get("videoId") == video_id),
+            None,
+        )
+        if match:
+            details = {
+                "videoId": video_id,
+                "title": match.get("title"),
+                "author": ", ".join(
+                    str(artist.get("name")) for artist in (match.get("artists") or [])
+                    if isinstance(artist, dict) and artist.get("name")
+                ),
+                "lengthSeconds": match.get("duration_seconds"),
+                "thumbnail": {"thumbnails": match.get("thumbnails") or []},
+            }
+    except Exception:
+        logger.exception("YouTube Music catalog fallback failed for video %s", video_id)
+    return details, player_result.get("playabilityStatus") or {}
+
+
 def song_record(video_id: str) -> dict[str, Any]:
-    result = upstream_call(music_client().get_song, video_id)
-    details = result.get("videoDetails") or {}
+    details, playability = song_metadata(video_id)
     if not details.get("title"):
-        raise HTTPException(status_code=404, detail="Song not found.")
+        raise HTTPException(status_code=404, detail={
+            "code": "song_not_found",
+            "message": "No public YouTube Music catalog metadata was found for this video ID.",
+            "playability": playability,
+        })
 
     author = details.get("author") or ""
     channel_id = details.get("channelId")
@@ -297,7 +349,10 @@ def song_record(video_id: str) -> dict[str, Any]:
 
     duration = details.get("lengthSeconds")
     view_count = details.get("viewCount")
-    formats = audio_formats(video_id)
+    try:
+        formats = audio_formats(video_id)
+    except HTTPException:
+        formats = []
     return {
         "id": video_id,
         "name": details.get("title", ""),
@@ -321,6 +376,7 @@ def song_record(video_id: str) -> dict[str, Any]:
         },
         "image": image_items(details.get("thumbnail", {}).get("thumbnails")),
         "downloadUrl": formats,
+        "playability": playability,
     }
 
 
@@ -437,9 +493,7 @@ def song_details(video_id: str):
     if not VIDEO_ID_RE.fullmatch(video_id):
         raise HTTPException(status_code=422, detail="Invalid YouTube video ID.")
 
-    result = upstream_call(music_client().get_song, video_id)
-    details = result.get("videoDetails") or {}
-    status = result.get("playabilityStatus") or {}
+    details, status = song_metadata(video_id)
     return {
         "id": details.get("videoId", video_id),
         "title": details.get("title"),
@@ -465,8 +519,7 @@ def song_playback(video_id: str):
         raise HTTPException(status_code=422, detail="Invalid YouTube video ID.")
 
     # Check upstream playability, then hand playback to YouTube's official embed player.
-    result = upstream_call(music_client().get_song, video_id)
-    status = result.get("playabilityStatus") or {}
+    _, status = song_metadata(video_id)
     return {
         "id": video_id,
         "status": status.get("status", "UNKNOWN"),

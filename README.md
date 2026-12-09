@@ -8,7 +8,7 @@ This repository contains a self-hostable FastAPI service for YouTube Music searc
 
 Use the repository root as the Vercel project root. Vercel will build `api/index.py`; `vercel.json` rewrites requests to the FastAPI app and includes the demo page. No environment variables are required for the public routes in this version.
 
-To deploy, connect this GitHub repository to a Vercel project and choose the repository root as the project root. The Vercel project can then deploy each push to the selected branch.
+To deploy, connect this GitHub repository to a Vercel project and choose the repository root as the project root. Confirm the Vercel project's **Connected Git Repository** is `eclipseguard/YT-UNOFFICIAL-API`; a successful build from another repository does not deploy this code. The Vercel project can then deploy each push to the selected branch.
 
 ## Run locally
 
@@ -41,6 +41,8 @@ The interactive OpenAPI schema is served at `/docs` and `/openapi.json`.
 ## Audio URL behavior
 
 The stream endpoint resolves audio-only formats on demand and returns a temporary media URL, MIME type, bitrate, and estimated remaining lifetime. MP4/AAC is preferred by default; use `format=best` for the highest available bitrate. Resolve a fresh URL when playback starts because the URLs expire. The demo uses an HTML audio player and includes a link to open the track in YouTube Music. The embedded-player route remains available too.
+
+YouTube can deny server-side requests with a sign-in or bot-verification challenge. In that case catalog search and metadata may still work, but this service cannot produce a direct audio URL; the stream endpoint returns a specific `youtube_login_required` response when that challenge is detected. The response URL, when available, is temporary. A successful Vercel build only confirms deployment packaging; check `/api/v1/health`, `/api/v1/search`, and a real stream request after deployment.
 
 ## Project state
 
