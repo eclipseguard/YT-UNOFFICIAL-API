@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from ytmusicapi import YTMusic
 
@@ -30,6 +30,21 @@ app = FastAPI(
         "Playback is handed to YouTube's embedded player in the client."
     ),
 )
+
+
+@app.middleware("http")
+async def restore_vercel_rewrite_path(request: Request, call_next):
+    """Remove the function filename prefix added by the Vercel catch-all rewrite."""
+    prefix = "/api/index.py"
+    path = request.scope.get("path", "")
+    if path == prefix or path.startswith(prefix + "/"):
+        restored_path = path[len(prefix):] or "/"
+        request.scope["path"] = restored_path
+        raw_path = request.scope.get("raw_path", b"")
+        raw_prefix = prefix.encode("ascii")
+        if raw_path.startswith(raw_prefix):
+            request.scope["raw_path"] = raw_path[len(raw_prefix):] or b"/"
+    return await call_next(request)
 
 
 @lru_cache(maxsize=1)
