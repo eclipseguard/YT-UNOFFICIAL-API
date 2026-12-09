@@ -2,7 +2,7 @@
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/eclipseguard/YT-UNOFFICIAL-API)
 
-This repository contains a self-hostable FastAPI service for YouTube Music search and song metadata, plus a browser demo with an audio player. Search and metadata use `ytmusicapi`; audio-only stream resolution uses `pytubefix`. No Google Data API key is needed for public catalog calls.
+This repository contains a self-hostable FastAPI service for YouTube Music search and song metadata, plus a browser demo using YouTube's official embedded player. Search and metadata use `ytmusicapi`; optional server-side audio URL resolution uses `pytubefix`. No Google Data API key is needed for public catalog calls.
 
 ## Deploy to Vercel
 
@@ -36,7 +36,7 @@ Open `http://127.0.0.1:8000` for the demo and `http://127.0.0.1:8000/docs` for i
 | `GET /api/v1/songs/{videoId}/stream?format=mp4` | Resolve an audio-only URL (`mp4`, `webm`, or `best`) |
 | `GET /api/v1/songs/{videoId}/play` | Return YouTube's official embedded player URL for browser playback |
 
-The interactive OpenAPI schema is served at `/docs` and `/openapi.json`.
+The interactive OpenAPI schema is served at `/docs` and `/openapi.json`. See [the endpoint reference](docs/ENDPOINT_REFERENCE.md) for the current routes, upstream roles, and observed behavior.
 
 ## Audio URL behavior
 
