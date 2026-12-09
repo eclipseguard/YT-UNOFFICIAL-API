@@ -537,17 +537,24 @@ def song_details(video_id: str):
     }
 
 
-@app.get("/api/v1/songs/{video_id}/play", tags=["Songs"], operation_id="getEmbeddedPlayer")
+@app.get(
+    "/api/v1/songs/{video_id}/play",
+    tags=["Songs"],
+    operation_id="getEmbeddedPlayer",
+    summary="Get YouTube's official embedded player",
+    description="Returns an embed URL for playback in the user's browser. It does not resolve or proxy a direct audio file URL.",
+)
 def song_playback(video_id: str):
     if not VIDEO_ID_RE.fullmatch(video_id):
         raise HTTPException(status_code=422, detail="Invalid YouTube video ID.")
 
-    # Check upstream playability, then hand playback to YouTube's official embed player.
-    _, status = song_metadata(video_id)
+    # Playback happens in YouTube's own player in the user's browser. Do not
+    # gate this handoff on a separate server-side player request: that request
+    # can receive a bot check even when the browser's official player works.
     return {
         "id": video_id,
-        "status": status.get("status", "UNKNOWN"),
-        "reason": status.get("reason"),
+        "status": "PLAYER_HANDOFF",
+        "reason": None,
         "mode": "youtube_embed",
         "embedUrl": f"https://www.youtube-nocookie.com/embed/{video_id}?autoplay=1",
         "url": f"https://music.youtube.com/watch?v={video_id}",

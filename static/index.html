@@ -28,7 +28,7 @@
     .play { padding: 10px 14px; }
     .player { margin-top: 28px; padding: 18px; border: 1px solid #343238; border-radius: 18px; background: #171619; }
     .player h2 { font-size: 18px; margin: 0 0 12px; }
-    audio { width: 100%; margin: 8px 0; }
+    .youtube-player { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 12px; background: #000; margin: 8px 0 14px; }
     .open-link { color: #ff8585; font-size: 14px; }
     code { color: #ffc0c0; }
     @media (max-width: 580px) { main { padding-top: 38px; } form { flex-wrap: wrap; } form input { flex-basis: 100%; } .result { gap: 10px; } .result img { width: 48px; height: 48px; } }
@@ -38,7 +38,7 @@
   <main>
     <div class="eyebrow">Self-hosted API demo</div>
     <h1>Find your next song.</h1>
-    <p>Search YouTube Music and play a result in the audio player.</p>
+    <p>Search YouTube Music and play a result in YouTube's embedded player.</p>
     <form id="search-form">
       <input id="query" type="search" placeholder="Search songs, artists, albums…" aria-label="Search" required maxlength="200">
       <select id="type" aria-label="Result type">
@@ -52,7 +52,7 @@
     <section id="results" aria-live="polite"></section>
     <section class="player" id="player-panel" hidden>
       <h2 id="now-playing">Now playing</h2>
-      <audio id="audio-player" controls preload="none"></audio>
+      <iframe class="youtube-player" id="youtube-player" title="YouTube video player" allow="autoplay; encrypted-media; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
       <a class="open-link" id="youtube-link" target="_blank" rel="noopener">Open in YouTube Music</a>
     </section>
     <p style="font-size:13px;margin-top:24px">API docs: <code>/docs</code> · Health: <code>/api/v1/health</code></p>
@@ -95,23 +95,15 @@
     async function play(id, title) {
       message.textContent = 'Resolving audio…';
       try {
-        const response = await fetch(`/api/v1/songs/${encodeURIComponent(id)}/stream?format=mp4`);
+        const response = await fetch(`/api/v1/songs/${encodeURIComponent(id)}/play`);
         const data = await response.json();
         if (!response.ok) throw new Error(data.detail?.message || data.detail || 'Could not start playback.');
         document.querySelector('#now-playing').textContent = `Playing: ${title || id}`;
-        const audio = document.querySelector('#audio-player');
-        audio.pause();
-        audio.src = data.streamUrl;
-        audio.load();
+        document.querySelector('#youtube-player').src = data.embedUrl;
         document.querySelector('#youtube-link').href = `https://music.youtube.com/watch?v=${encodeURIComponent(id)}`;
         document.querySelector('#player-panel').hidden = false;
         document.querySelector('#player-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        try {
-          await audio.play();
-          message.textContent = `Audio stream resolved (${data.mimeType}, ${data.quality}).`;
-        } catch {
-          message.textContent = 'Audio is ready. Press Play in the audio controls.';
-        }
+        message.textContent = 'YouTube player opened. Playback and availability are handled by YouTube.';
       } catch (error) {
         message.textContent = error.message;
       }

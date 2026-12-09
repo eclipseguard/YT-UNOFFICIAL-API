@@ -34,15 +34,17 @@ Open `http://127.0.0.1:8000` for the demo and `http://127.0.0.1:8000/docs` for i
 | `GET /api/songs?link=YOUTUBE_MUSIC_URL` | Song details resolved from a YouTube or YouTube Music link |
 | `GET /api/v1/songs/{videoId}` | Song metadata and embedded-player information |
 | `GET /api/v1/songs/{videoId}/stream?format=mp4` | Resolve an audio-only URL (`mp4`, `webm`, or `best`) |
-| `GET /api/v1/songs/{videoId}/play` | Return an embedded YouTube player URL |
+| `GET /api/v1/songs/{videoId}/play` | Return YouTube's official embedded player URL for browser playback |
 
 The interactive OpenAPI schema is served at `/docs` and `/openapi.json`.
 
 ## Audio URL behavior
 
-The stream endpoint resolves audio-only formats on demand and returns a temporary media URL, MIME type, bitrate, and estimated remaining lifetime. MP4/AAC is preferred by default; use `format=best` for the highest available bitrate. Resolve a fresh URL when playback starts because the URLs expire. The demo uses an HTML audio player and includes a link to open the track in YouTube Music. The embedded-player route remains available too.
+The `/play` route hands playback to YouTube's official embedded player in the user's browser. It requires no YouTube Data API key and does not depend on the Vercel server resolving an audio URL. The demo uses this route and includes a link to open the track in YouTube Music. YouTube controls whether a specific video is embeddable or playable in the user's region/account.
 
-YouTube can deny server-side requests with a sign-in or bot-verification challenge. In that case catalog search and metadata may still work, but this service cannot produce a direct audio URL; the stream endpoint returns a specific `youtube_login_required` response when that challenge is detected. The response URL, when available, is temporary. A successful Vercel build only confirms deployment packaging; check `/api/v1/health`, `/api/v1/search`, and a real stream request after deployment.
+The separate `/stream` endpoint attempts to resolve a temporary audio-only URL on the server. YouTube may block that request with a sign-in or bot-verification challenge. When that happens, catalog search may still work, but this service cannot produce a direct audio URL for that video. Use `/play` for playback through YouTube's player; the service does not provide a direct YouTube audio file in that case.
+
+YouTube can deny server-side requests with a sign-in or bot-verification challenge. The official embedded player runs in the user's browser and is the supported playback path; direct server-side audio URL resolution is not guaranteed. A successful Vercel build only confirms deployment packaging; check `/api/v1/health`, `/api/v1/search`, and `/api/v1/songs/{videoId}/play` after deployment.
 
 ## Project state
 
