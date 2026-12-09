@@ -6,7 +6,7 @@
 
 ## Scope and method
 
-This inventory combines the deployed `/openapi.json`, the API source in `main.py`, and direct HTTP checks against the deployed service. The Chrome inspection bridge was unavailable during this review, so this is **not** a Chrome DevTools network capture and does not claim to enumerate every request made inside YouTube's page. No cookies, authorization headers, signed media URLs, or other session values are included.
+This inventory combines the deployed `/openapi.json`, the API source in `main.py`, direct HTTP checks against the deployed service, and a Chrome DevTools Network summary from the already-open YouTube Music tab. The browser trace is page-specific, not a complete map of every YouTube Music feature. Only methods, hosts, paths, and statuses are recorded; cookies, authorization headers, query values, request bodies, and signed media URLs are excluded.
 
 ## Public service routes
 
@@ -60,16 +60,30 @@ The image URL supplied with the request returned `200 OK` and `Content-Type: ima
 
 ## Additional request samples supplied in the conversation
 
-These are classifications of the paths the user pasted, not a DevTools capture by this agent. Per-playback query values are intentionally omitted because they contain session-specific identifiers and playback telemetry.
+These rows combine user-supplied paths with the page trace below. Per-playback query values are intentionally omitted because they contain session-specific identifiers and playback telemetry.
 
 | Method | Supplied path | Classification | Evidence / notes |
 |---|---|---|---|
 | `GET` | `https://i.ytimg.com/vi/P5t7wCkNGAg/hqdefault.jpg` | Video thumbnail | Direct `HEAD` check returned `200 OK`, `Content-Type: image/jpeg`. The `sqp` query value is omitted. |
-| `GET` (as supplied) | `https://music.youtube.com/api/stats/watchtime` | Playback telemetry | The sample includes watch position/state, player/client information, video ID, and per-playback identifiers. It reports playback; it does not carry audio bytes. All query values are omitted. |
-| Not shown in sample | `https://music.youtube.com/youtubei/v1/log_event?alt=json` | Event logging | The pasted sample contains only the URL, so its HTTP method and request body were not verified here. It is not a media URL. |
+| `POST` (DevTools trace) | `https://music.youtube.com/api/stats/watchtime` | Playback telemetry | Observed status `204`. The earlier pasted URL's method was not verifiable from the URL alone. Query values are omitted. |
+| `POST` (DevTools trace) | `https://music.youtube.com/youtubei/v1/log_event` | Event logging | Observed status `200`. Request body and query values are omitted. |
 | `GET` | `https://music.youtube.com/watch?v={video_id}&list={list_id}` | Watch page | Opens a YouTube Music page. It is not itself a direct audio-file URL. |
 
-The Chrome DevTools bridge was not reachable from this agent session: `127.0.0.1:9222/json/version` returned `404`, and the browser automation host was unavailable. A complete page-network capture therefore remains outstanding; the table above only records the user-provided samples and direct checks noted in the evidence column.
+## Chrome DevTools page trace
+
+The existing open tab was `Subhanallah | YouTube Music` (`QYO6AlxiRE4`). Its preserved Network summary contained 31 requests at capture time, including repeated player telemetry and 18 media-delivery requests. The media requests' URLs, paths, query values, and details are not included here. No request headers or bodies were opened.
+
+Unique non-media requests observed in that page history:
+
+| Method | Host and path | Status | Role |
+|---|---|---:|---|
+| `POST` | `music.youtube.com/api/stats/qoe` | `204` | Playback quality telemetry. |
+| `POST` | `music.youtube.com/api/stats/watchtime` | `204` | Playback position/state telemetry. |
+| `POST` | `music.youtube.com/youtubei/v1/log_event` | `200` | Event logging. |
+| `GET` | `music.youtube.com/verify_session` | `200` | Session verification. |
+| `GET` | `i.ytimg.com/vi/QYO6AlxiRE4/sddefault.jpg` | `200` | Video thumbnail. |
+
+This is a snapshot of one already-open watch page, not an exhaustive capture of all YouTube Music routes, features, or playback states. Query strings and session-specific values were deliberately dropped.
 
 ## Upstream roles used by this service
 
