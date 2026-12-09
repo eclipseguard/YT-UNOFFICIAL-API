@@ -2,11 +2,15 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from time import time
 import re
 from typing import Any, Literal
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from pydantic import BaseModel, Field
+from pytubefix import YouTube
 from ytmusicapi import YTMusic
 
 
@@ -21,14 +25,127 @@ SEARCH_FILTERS = {
     "podcasts": "podcasts",
     "episodes": "episodes",
 }
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "music.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com"}
+
+
+class ImageItem(BaseModel):
+    quality: str
+    url: str
+
+
+class ArtistSummary(BaseModel):
+    id: str | None = None
+    name: str
+
+
+class AlbumSummary(BaseModel):
+    id: str | None = None
+    name: str | None = None
+
+
+class SearchItem(BaseModel):
+    id: str | None = None
+    kind: str
+    title: str | None = None
+    artists: list[ArtistSummary] = Field(default_factory=list)
+    album: AlbumSummary | None = None
+    duration: str | None = None
+    thumbnails: list[ImageItem] = Field(default_factory=list)
+    url: str | None = None
+    source: dict[str, Any] = Field(default_factory=dict)
+
+
+class SearchSection(BaseModel):
+    position: int
+    results: list[SearchItem]
+
+
+class GlobalSearchData(BaseModel):
+    topQuery: SearchSection
+    songs: SearchSection
+    albums: SearchSection
+    artists: SearchSection
+    playlists: SearchSection
+
+
+class GlobalSearchResponse(BaseModel):
+    success: bool
+    data: GlobalSearchData
+
+
+class AudioFormat(BaseModel):
+    quality: str
+    url: str
+    mimeType: str
+    expiresInSeconds: int | None = None
+
+
+class ArtistCredit(BaseModel):
+    id: str
+    name: str
+    role: str
+    type: str = "artist"
+    image: list[ImageItem] = Field(default_factory=list)
+    url: str
+
+
+class ArtistGroups(BaseModel):
+    primary: list[ArtistCredit] = Field(default_factory=list)
+    featured: list[ArtistCredit] = Field(default_factory=list)
+    all: list[ArtistCredit] = Field(default_factory=list)
+
+
+class SongAlbum(BaseModel):
+    id: str | None = None
+    name: str | None = None
+    url: str | None = None
+
+
+class SongRecord(BaseModel):
+    id: str
+    name: str
+    type: str = "song"
+    year: str | None = None
+    releaseDate: str | None = None
+    duration: int | None = None
+    label: str | None = None
+    explicitContent: bool = False
+    playCount: int | None = None
+    language: str = ""
+    hasLyrics: bool = False
+    lyricsId: str | None = None
+    url: str
+    copyright: str | None = None
+    album: SongAlbum
+    artists: ArtistGroups
+    image: list[ImageItem] = Field(default_factory=list)
+    downloadUrl: list[AudioFormat] = Field(default_factory=list)
+
+
+class SongLookupResponse(BaseModel):
+    success: bool
+    data: list[SongRecord]
+
+
+class StreamResponse(BaseModel):
+    success: bool
+    id: str
+    mimeType: str
+    quality: str
+    expiresInSeconds: int | None = None
+    streamUrl: str
 
 app = FastAPI(
     title="YouTube Music Companion API",
-    version="0.1.0",
+    version="0.2.0",
     description=(
-        "A small, self-hostable JSON API for public YouTube Music search and metadata. "
-        "Playback is handed to YouTube's embedded player in the client."
+        "A self-hostable JSON API for public YouTube Music search, song metadata, "
+        "and on-demand audio-format URL resolution."
     ),
+    openapi_tags=[
+        {"name": "Search", "description": "Search YouTube Music catalog items."},
+        {"name": "Songs", "description": "Retrieve song details and resolve temporary audio URLs."},
+    ],
 )
 
 
@@ -77,9 +194,133 @@ def normalized_result(item: dict[str, Any]) -> dict[str, Any]:
         ],
         "album": ({"name": album.get("name"), "id": album.get("id")} if isinstance(album, dict) else None),
         "duration": item.get("duration"),
-        "thumbnails": item.get("thumbnails") or [],
+        "thumbnails": image_items(item.get("thumbnails")),
         "url": item.get("videoId") and f"https://music.youtube.com/watch?v={item['videoId']}",
         "source": item,
+    }
+
+
+def image_items(thumbnails: list[dict[str, Any]] | None) -> list[dict[str, str]]:
+    result = []
+    for thumbnail in thumbnails or []:
+        url = thumbnail.get("url")
+        if not url:
+            continue
+        width = thumbnail.get("width")
+        height = thumbnail.get("height")
+        quality = f"{width}x{height}" if width and height else "default"
+        result.append({"quality": quality, "url": url})
+    return result
+
+
+def get_video_id(value: str) -> str:
+    if VIDEO_ID_RE.fullmatch(value):
+        return value
+    try:
+        parsed = urlsplit(value)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid YouTube link.") from exc
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme not in {"http", "https"} or host not in YOUTUBE_HOSTS:
+        raise HTTPException(status_code=400, detail="Expected a YouTube or YouTube Music link.")
+    query = parse_qs(parsed.query)
+    video_id = query.get("v", [None])[0]
+    if not video_id and host in {"youtu.be", "www.youtube-nocookie.com"}:
+        video_id = parsed.path.strip("/").split("/")[-1]
+    if not video_id and parsed.path.startswith(("/embed/", "/shorts/")):
+        video_id = parsed.path.strip("/").split("/")[-1]
+    if not video_id or not VIDEO_ID_RE.fullmatch(video_id):
+        raise HTTPException(status_code=400, detail="The link does not contain a valid video ID.")
+    return video_id
+
+
+def stream_expiry_seconds(stream_url: str) -> int | None:
+    try:
+        expiry = int(parse_qs(urlsplit(stream_url).query).get("expire", [""])[0])
+    except (TypeError, ValueError):
+        return None
+    return max(0, expiry - int(time()))
+
+
+def audio_formats(video_id: str) -> list[dict[str, Any]]:
+    try:
+        video = YouTube(f"https://www.youtube.com/watch?v={video_id}")
+        streams = list(video.streams.filter(only_audio=True))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={"code": "audio_resolution_failed", "message": "Could not resolve audio formats for this video."},
+        ) from exc
+
+    formats = []
+    for stream in streams:
+        try:
+            stream_url = stream.url
+        except Exception:
+            continue
+        if not stream_url:
+            continue
+        formats.append({
+            "quality": str(stream.abr or stream.subtype),
+            "url": stream_url,
+            "mimeType": stream.mime_type,
+            "expiresInSeconds": stream_expiry_seconds(stream_url),
+            "_bitrate": int(re.search(r"\d+", str(stream.abr or "0")).group()) if re.search(r"\d+", str(stream.abr or "0")) else 0,
+        })
+
+    formats.sort(key=lambda item: (0 if item["mimeType"] == "audio/mp4" else 1, -item["_bitrate"]))
+    for item in formats:
+        item.pop("_bitrate", None)
+    if not formats:
+        raise HTTPException(status_code=404, detail="No audio-only format is available for this video.")
+    return formats
+
+
+def song_record(video_id: str) -> dict[str, Any]:
+    result = upstream_call(music_client().get_song, video_id)
+    details = result.get("videoDetails") or {}
+    if not details.get("title"):
+        raise HTTPException(status_code=404, detail="Song not found.")
+
+    author = details.get("author") or ""
+    channel_id = details.get("channelId")
+    artist = None
+    if author:
+        artist = {
+            "id": channel_id or author,
+            "name": author,
+            "role": "Primary",
+            "type": "artist",
+            "image": image_items(details.get("thumbnail", {}).get("thumbnails")),
+            "url": f"https://music.youtube.com/channel/{channel_id}" if channel_id else "https://music.youtube.com/",
+        }
+
+    duration = details.get("lengthSeconds")
+    view_count = details.get("viewCount")
+    formats = audio_formats(video_id)
+    return {
+        "id": video_id,
+        "name": details.get("title", ""),
+        "type": "song",
+        "year": None,
+        "releaseDate": None,
+        "duration": int(duration) if str(duration or "").isdigit() else None,
+        "label": None,
+        "explicitContent": bool(details.get("isExplicit", False)),
+        "playCount": int(view_count) if str(view_count or "").isdigit() else None,
+        "language": "",
+        "hasLyrics": False,
+        "lyricsId": None,
+        "url": f"https://music.youtube.com/watch?v={video_id}",
+        "copyright": None,
+        "album": {"id": None, "name": None, "url": None},
+        "artists": {
+            "primary": [artist] if artist else [],
+            "featured": [],
+            "all": [artist] if artist else [],
+        },
+        "image": image_items(details.get("thumbnail", {}).get("thumbnails")),
+        "downloadUrl": formats,
     }
 
 
@@ -93,7 +334,41 @@ def health():
     return {"ok": True, "service": "youtube-music-companion-api", "version": app.version}
 
 
-@app.get("/api/v1/search")
+@app.get(
+    "/api/search",
+    response_model=GlobalSearchResponse,
+    operation_id="globalSearch",
+    tags=["Search"],
+    summary="Global catalog search",
+    description="Search songs, albums, artists, and playlists and return grouped results.",
+    responses={400: {"description": "Missing or invalid query."}, 502: {"description": "YouTube Music search failed."}},
+)
+def global_search(query: str | None = Query(default=None, max_length=200)):
+    if not query or not query.strip():
+        raise HTTPException(status_code=400, detail="Query parameter 'query' is required.")
+    items = upstream_call(music_client().search, query.strip(), limit=30)
+    grouped: dict[str, list[dict[str, Any]]] = {"songs": [], "albums": [], "artists": [], "playlists": []}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        normalized = normalized_result(item)
+        kind = str(normalized.get("kind", "")).lower()
+        if kind == "song":
+            kind = "songs"
+        if kind in grouped:
+            grouped[kind].append(normalized)
+    first_result = next((item for item in items if isinstance(item, dict)), None)
+    top_query = [normalized_result(first_result)] if first_result else []
+    return {
+        "success": True,
+        "data": {
+            "topQuery": {"position": 1, "results": top_query},
+            **{key: {"position": 1, "results": values} for key, values in grouped.items()},
+        },
+    }
+
+
+@app.get("/api/v1/search", tags=["Search"], operation_id="searchCatalog")
 def search(
     q: str = Query(min_length=1, max_length=200),
     type: Literal["all", "songs", "videos", "albums", "artists", "playlists", "podcasts", "episodes"] = "all",
@@ -105,7 +380,59 @@ def search(
     return {"query": q, "type": type, "count": len(results), "results": results}
 
 
-@app.get("/api/v1/songs/{video_id}")
+@app.get(
+    "/api/songs",
+    response_model=SongLookupResponse,
+    operation_id="getSongByIdsOrLink",
+    tags=["Songs"],
+    summary="Retrieve songs by ID or YouTube link",
+    description="Accepts comma-separated video IDs, a YouTube/YouTube Music link, or both. Returned audio URLs are temporary.",
+    responses={400: {"description": "Missing or invalid IDs/link."}, 404: {"description": "Song or audio format not found."}, 502: {"description": "Upstream lookup or audio resolution failed."}},
+)
+def songs_by_ids_or_link(
+    response: Response,
+    ids: str | None = Query(default=None, description="Comma-separated YouTube video IDs."),
+    link: str | None = Query(default=None, description="A YouTube or YouTube Music song link."),
+):
+    video_ids: list[str] = []
+    if ids:
+        video_ids.extend(item.strip() for item in ids.split(",") if item.strip())
+    if link:
+        video_ids.append(get_video_id(link))
+    if not video_ids:
+        raise HTTPException(status_code=400, detail="Provide 'ids' or 'link'.")
+    if len(video_ids) > 5:
+        raise HTTPException(status_code=400, detail="A maximum of 5 song IDs can be requested at once.")
+    normalized_ids = list(dict.fromkeys(get_video_id(item) for item in video_ids))
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    return {"success": True, "data": [song_record(video_id) for video_id in normalized_ids]}
+
+
+@app.get(
+    "/api/v1/songs/{video_id}/stream",
+    response_model=StreamResponse,
+    operation_id="resolveAudioStream",
+    tags=["Songs"],
+    summary="Resolve an audio-only stream URL",
+    description="Resolves the requested audio format on demand. The returned media URL expires; request a fresh URL for later playback.",
+    responses={400: {"description": "Invalid video ID."}, 404: {"description": "No audio-only format is available."}, 502: {"description": "Audio resolution failed."}},
+)
+def resolve_audio_stream(
+    video_id: str,
+    response: Response,
+    format: Literal["mp4", "webm", "best"] = Query(default="mp4", description="Prefer AAC/MP4, Opus/WebM, or highest bitrate."),
+):
+    video_id = get_video_id(video_id)
+    formats = audio_formats(video_id)
+    matching = [item for item in formats if item["mimeType"] == f"audio/{format}"] if format != "best" else formats
+    if not matching:
+        matching = formats
+    selected = max(matching, key=lambda item: int(re.search(r"\d+", item["quality"]).group()) if re.search(r"\d+", item["quality"]) else 0) if format == "best" else matching[0]
+    response.headers["Cache-Control"] = "no-store, max-age=0"
+    return {"success": True, "id": video_id, **selected, "streamUrl": selected["url"]}
+
+
+@app.get("/api/v1/songs/{video_id}", tags=["Songs"], operation_id="getSongDetails")
 def song_details(video_id: str):
     if not VIDEO_ID_RE.fullmatch(video_id):
         raise HTTPException(status_code=422, detail="Invalid YouTube video ID.")
@@ -132,7 +459,7 @@ def song_details(video_id: str):
     }
 
 
-@app.get("/api/v1/songs/{video_id}/play")
+@app.get("/api/v1/songs/{video_id}/play", tags=["Songs"], operation_id="getEmbeddedPlayer")
 def song_playback(video_id: str):
     if not VIDEO_ID_RE.fullmatch(video_id):
         raise HTTPException(status_code=422, detail="Invalid YouTube video ID.")

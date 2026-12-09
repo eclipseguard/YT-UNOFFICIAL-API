@@ -2,7 +2,7 @@
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/eclipseguard/YT-UNOFFICIAL-API)
 
-This repository contains a self-hostable FastAPI service for public YouTube Music search and song metadata, plus a browser demo. Public catalog calls use `ytmusicapi`; they do not need a Google Data API key. Playback is handed to YouTube's embedded player in the client.
+This repository contains a self-hostable FastAPI service for YouTube Music search and song metadata, plus a browser demo with an audio player. Search and metadata use `ytmusicapi`; audio-only stream resolution uses `pytubefix`. No Google Data API key is needed for public catalog calls.
 
 ## Deploy to Vercel
 
@@ -29,14 +29,18 @@ Open `http://127.0.0.1:8000` for the demo and `http://127.0.0.1:8000/docs` for i
 |---|---|
 | `GET /api/v1/health` | Health and version |
 | `GET /api/v1/search?q=...&type=songs&limit=20` | Search songs, videos, albums, artists, playlists, podcasts, episodes, or all results |
-| `GET /api/v1/songs/{videoId}` | Song metadata, current availability, and player information |
-| `GET /api/v1/songs/{videoId}/play` | Check upstream availability and return a YouTube embed URL |
+| `GET /api/search?query=...` | Saavn-style grouped global search response |
+| `GET /api/songs?ids=VIDEO_ID_1,VIDEO_ID_2` | Song details with temporary audio format URLs |
+| `GET /api/songs?link=YOUTUBE_MUSIC_URL` | Song details resolved from a YouTube or YouTube Music link |
+| `GET /api/v1/songs/{videoId}` | Song metadata and embedded-player information |
+| `GET /api/v1/songs/{videoId}/stream?format=mp4` | Resolve an audio-only URL (`mp4`, `webm`, or `best`) |
+| `GET /api/v1/songs/{videoId}/play` | Return an embedded YouTube player URL |
 
-The full interactive schema is served at `/docs`.
+The interactive OpenAPI schema is served at `/docs` and `/openapi.json`.
 
-## Playback
+## Audio URL behavior
 
-The play route returns a YouTube embedded-player URL. It does not return a direct audio-file URL. A track may be unavailable for embedding or playback, and the demo displays the player response.
+The stream endpoint resolves audio-only formats on demand and returns a temporary media URL, MIME type, bitrate, and estimated remaining lifetime. MP4/AAC is preferred by default; use `format=best` for the highest available bitrate. Resolve a fresh URL when playback starts because the URLs expire. The demo uses an HTML audio player and includes a link to open the track in YouTube Music. The embedded-player route remains available too.
 
 ## Project state
 
