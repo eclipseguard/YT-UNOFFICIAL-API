@@ -245,7 +245,24 @@ def stream_expiry_seconds(stream_url: str) -> int | None:
     return max(0, expiry - int(time()))
 
 
-def audio_formats(video_id: str) -> list[dict[str, Any]]:
+def audio_formats(video_id: str, playability: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    status = (playability or {}).get("status")
+    if status == "LOGIN_REQUIRED":
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "youtube_login_required",
+                "message": "YouTube requires sign-in for this video; the server could not resolve an audio URL.",
+            },
+        )
+    if status in {"ERROR", "UNPLAYABLE"}:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "youtube_video_unplayable",
+                "message": (playability or {}).get("reason") or "YouTube reports that this video cannot be played.",
+            },
+        )
     try:
         video = YouTube(f"https://www.youtube.com/watch?v={video_id}")
         streams = list(video.streams.filter(only_audio=True))
@@ -350,7 +367,7 @@ def song_record(video_id: str) -> dict[str, Any]:
     duration = details.get("lengthSeconds")
     view_count = details.get("viewCount")
     try:
-        formats = audio_formats(video_id)
+        formats = audio_formats(video_id, playability)
     except HTTPException:
         formats = []
     return {
@@ -471,7 +488,13 @@ def songs_by_ids_or_link(
     tags=["Songs"],
     summary="Resolve an audio-only stream URL",
     description="Resolves the requested audio format on demand. The returned media URL expires; request a fresh URL for later playback.",
-    responses={400: {"description": "Invalid video ID."}, 404: {"description": "No audio-only format is available."}, 502: {"description": "Audio resolution failed."}},
+    responses={
+        400: {"description": "Invalid video ID."},
+        404: {"description": "No audio-only format is available."},
+        422: {"description": "YouTube reports that the video is unplayable."},
+        502: {"description": "Audio resolution failed."},
+        503: {"description": "YouTube requires sign-in to resolve this video."},
+    },
 )
 def resolve_audio_stream(
     video_id: str,
@@ -479,7 +502,8 @@ def resolve_audio_stream(
     format: Literal["mp4", "webm", "best"] = Query(default="mp4", description="Prefer AAC/MP4, Opus/WebM, or highest bitrate."),
 ):
     video_id = get_video_id(video_id)
-    formats = audio_formats(video_id)
+    _, playability = song_metadata(video_id)
+    formats = audio_formats(video_id, playability)
     matching = [item for item in formats if item["mimeType"] == f"audio/{format}"] if format != "best" else formats
     if not matching:
         matching = formats
