@@ -58,6 +58,19 @@ Direct stream attempt for the same video returned `503` with code `youtube_login
 
 The image URL supplied with the request returned `200 OK` and `Content-Type: image/jpeg`. Its `w120-h120` size marker is for a 120 × 120 image rendition. It is a thumbnail/image CDN URL, not a song, stream, or metadata endpoint.
 
+## Additional request samples supplied in the conversation
+
+These are classifications of the paths the user pasted, not a DevTools capture by this agent. Per-playback query values are intentionally omitted because they contain session-specific identifiers and playback telemetry.
+
+| Method | Supplied path | Classification | Evidence / notes |
+|---|---|---|---|
+| `GET` | `https://i.ytimg.com/vi/P5t7wCkNGAg/hqdefault.jpg` | Video thumbnail | Direct `HEAD` check returned `200 OK`, `Content-Type: image/jpeg`. The `sqp` query value is omitted. |
+| `GET` (as supplied) | `https://music.youtube.com/api/stats/watchtime` | Playback telemetry | The sample includes watch position/state, player/client information, video ID, and per-playback identifiers. It reports playback; it does not carry audio bytes. All query values are omitted. |
+| Not shown in sample | `https://music.youtube.com/youtubei/v1/log_event?alt=json` | Event logging | The pasted sample contains only the URL, so its HTTP method and request body were not verified here. It is not a media URL. |
+| `GET` | `https://music.youtube.com/watch?v={video_id}&list={list_id}` | Watch page | Opens a YouTube Music page. It is not itself a direct audio-file URL. |
+
+The Chrome DevTools bridge was not reachable from this agent session: `127.0.0.1:9222/json/version` returned `404`, and the browser automation host was unavailable. A complete page-network capture therefore remains outstanding; the table above only records the user-provided samples and direct checks noted in the evidence column.
+
 ## Upstream roles used by this service
 
 | Host | Observed role |
