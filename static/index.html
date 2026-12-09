@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101012">
+  <title>YouTube Music Companion</title>
+  <style>
+    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #101012; color: #f4f3f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 10% 0%, #392222 0, transparent 42%), #101012; }
+    main { width: min(900px, calc(100% - 32px)); margin: 0 auto; padding: 56px 0 80px; }
+    .eyebrow { color: #ff8585; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; font-weight: 700; }
+    h1 { font-size: clamp(32px, 7vw, 58px); letter-spacing: -.045em; margin: 12px 0; }
+    p { color: #aaa7af; line-height: 1.6; }
+    form { display: flex; gap: 10px; margin: 28px 0 20px; }
+    input, select, button { border: 1px solid #343238; border-radius: 12px; background: #1b1a1e; color: inherit; font: inherit; padding: 13px 15px; }
+    input { flex: 1; min-width: 0; }
+    button { background: #fa4545; border-color: #fa4545; font-weight: 700; cursor: pointer; }
+    button:hover { background: #ff6262; }
+    #message { min-height: 24px; font-size: 14px; }
+    #results { display: grid; gap: 8px; }
+    .result { display: flex; gap: 14px; align-items: center; padding: 10px; border: 1px solid #29282d; border-radius: 14px; background: #171619; }
+    .result img { width: 58px; height: 58px; object-fit: cover; border-radius: 9px; background: #2a292e; }
+    .details { flex: 1; min-width: 0; }
+    .details strong, .details span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .details span { color: #aaa7af; font-size: 13px; margin-top: 5px; }
+    .play { padding: 10px 14px; }
+    .player { margin-top: 28px; padding: 18px; border: 1px solid #343238; border-radius: 18px; background: #171619; }
+    .player h2 { font-size: 18px; margin: 0 0 12px; }
+    iframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 12px; background: #09090a; }
+    code { color: #ffc0c0; }
+    @media (max-width: 580px) { main { padding-top: 38px; } form { flex-wrap: wrap; } form input { flex-basis: 100%; } .result { gap: 10px; } .result img { width: 48px; height: 48px; } }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">Self-hosted API demo</div>
+    <h1>Find your next song.</h1>
+    <p>Search YouTube Music and play a result in YouTube’s embedded player. The API returns catalog data; playback stays in the player.</p>
+    <form id="search-form">
+      <input id="query" type="search" placeholder="Search songs, artists, albums…" aria-label="Search" required maxlength="200">
+      <select id="type" aria-label="Result type">
+        <option value="songs">Songs</option><option value="all">All results</option>
+        <option value="albums">Albums</option><option value="artists">Artists</option>
+        <option value="playlists">Playlists</option>
+      </select>
+      <button type="submit">Search</button>
+    </form>
+    <div id="message" role="status"></div>
+    <section id="results" aria-live="polite"></section>
+    <section class="player" id="player-panel" hidden>
+      <h2 id="now-playing">Now playing</h2>
+      <iframe id="player" title="YouTube Music player" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    </section>
+    <p style="font-size:13px;margin-top:24px">API docs: <code>/docs</code> · Health: <code>/api/v1/health</code></p>
+  </main>
+  <script>
+    const form = document.querySelector('#search-form');
+    const message = document.querySelector('#message');
+    const results = document.querySelector('#results');
+    const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const query = document.querySelector('#query').value.trim();
+      const type = document.querySelector('#type').value;
+      if (!query) return;
+      message.textContent = 'Searching…';
+      results.replaceChildren();
+      try {
+        const response = await fetch(`/api/v1/search?q=${encodeURIComponent(query)}&type=${encodeURIComponent(type)}&limit=20`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail?.message || data.detail || 'Search failed.');
+        message.textContent = `${data.count} results for “${query}”`;
+        for (const item of data.results) {
+          const id = item.id;
+          const image = item.thumbnails?.at(-1)?.url || '';
+          const artistText = item.artists?.map((artist) => artist.name).filter(Boolean).join(', ') || item.kind;
+          const row = document.createElement('article');
+          row.className = 'result';
+          row.innerHTML = `<img src="${escapeHtml(image)}" alt="" loading="lazy"><div class="details"><strong>${escapeHtml(item.title || 'Untitled')}</strong><span>${escapeHtml(artistText)}${item.duration ? ` · ${escapeHtml(item.duration)}` : ''}</span></div>${id && item.kind === 'song' ? '<button class="play" type="button">Play</button>' : ''}`;
+          const playButton = row.querySelector('.play');
+          if (playButton) playButton.addEventListener('click', () => play(id, item.title));
+          results.append(row);
+        }
+        if (!data.count) message.textContent = 'No results found. Try another search.';
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    });
+
+    async function play(id, title) {
+      try {
+        const response = await fetch(`/api/v1/songs/${encodeURIComponent(id)}/play`);
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail?.message || data.detail || 'Could not start playback.');
+        document.querySelector('#now-playing').textContent = `Playing: ${title || id}`;
+        document.querySelector('#player').src = data.embedUrl;
+        document.querySelector('#player-panel').hidden = false;
+        document.querySelector('#player-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        message.textContent = data.status === 'OK' ? '' : `Player status: ${data.status}${data.reason ? ` — ${data.reason}` : ''}`;
+      } catch (error) {
+        message.textContent = error.message;
+      }
+    }
+  </script>
+</body>
+</html>
