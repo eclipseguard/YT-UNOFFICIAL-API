@@ -88,6 +88,20 @@ Unique non-media YouTube Music requests visible in that summary:
 
 Other visible request families included thumbnails from `yt3.googleusercontent.com` and advertising measurement from Google ad hosts; their per-item paths and identifiers are omitted. This is a snapshot of one already-open watch page, not an exhaustive capture of all YouTube Music routes, features, or playback states. Query strings and session-specific values were deliberately dropped.
 
+### Isolated home-page trace
+
+I also opened `https://music.youtube.com/` in a separate isolated Chrome context with no shared browser cookies. The filtered Network view returned 95 requests at capture time. These first-party paths were visible:
+
+| Method | Path | Status | Notes |
+|---|---|---:|---|
+| `POST` | `/youtubei/v1/music/get_search_suggestions` | `200` | Search suggestion request; body not inspected. |
+| `POST` | `/youtubei/v1/account/account_menu` | `200` | Account menu request; body not inspected. |
+| `POST` | `/youtubei/v1/att/get` | `200` | Path observed; purpose not inferred from the name alone. |
+| `POST` | `/youtubei/v1/log_event` | `200` | Event logging. |
+| `GET` | `/establish_zw` | `204` | Path observed; request and response bodies not inspected. |
+
+No request bodies or headers were opened in this isolated trace. It was a home-page load, not an exhaustive feature or playback trace; the private player and media-resolution routes are not documented here.
+
 ## Redacted payload outline
 
 The watchtime URL pasted in the conversation contains fields describing playback time/duration, playback state, volume/mute, selected format, browser/client context, and video/queue context. It also includes per-playback correlation and session values; those values are excluded. The pasted URL does not establish its HTTP method; the Chrome trace observed `POST` with status `204`.
