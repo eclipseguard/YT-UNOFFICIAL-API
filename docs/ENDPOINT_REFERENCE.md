@@ -88,6 +88,16 @@ Unique non-media YouTube Music requests visible in that summary:
 
 Other visible request families included thumbnails from `yt3.googleusercontent.com` and advertising measurement from Google ad hosts; their per-item paths and identifiers are omitted. This is a snapshot of one already-open watch page, not an exhaustive capture of all YouTube Music routes, features, or playback states. Query strings and session-specific values were deliberately dropped.
 
+## Redacted payload outline
+
+The watchtime URL pasted in the conversation contains fields describing playback time/duration, playback state, volume/mute, selected format, browser/client context, and video/queue context. It also includes per-playback correlation and session values; those values are excluded. The pasted URL does not establish its HTTP method; the Chrome trace observed `POST` with status `204`.
+
+For `qoe`, `playback`, `atr`, `ptracking`, `verify_session`, and `youtubei/v1/log_event`, this trace records the method, path, and status only. Request and response bodies and headers were not opened, so no payload schema is claimed for those endpoints.
+
+## Not documented
+
+Signed media URLs, media-delivery request paths, player-resolution payloads, and session/authentication values are excluded. The trace was capped at 250 entries and is not a complete site-wide inventory; it should not be used to infer that a particular track will be playable or that a direct media URL will remain valid.
+
 ## Upstream roles used by this service
 
 | Host | Observed role |
