@@ -1,5 +1,7 @@
 # YouTube Music Unofficial API
 
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/eclipseguard/YT-UNOFFICIAL-API)
+
 This repository contains a self-hostable FastAPI service for public YouTube Music search and song metadata, plus a browser demo. Public catalog calls use `ytmusicapi`; they do not need a Google Data API key. Playback is handed to YouTube's embedded player in the client.
 
 ## Deploy to Vercel
