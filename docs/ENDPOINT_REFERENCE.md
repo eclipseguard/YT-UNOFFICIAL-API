@@ -71,19 +71,22 @@ These rows combine user-supplied paths with the page trace below. Per-playback q
 
 ## Chrome DevTools page trace
 
-The existing open tab was `Subhanallah | YouTube Music` (`QYO6AlxiRE4`). Its preserved Network summary contained 31 requests at capture time, including repeated player telemetry and 18 media-delivery requests. The media requests' URLs, paths, query values, and details are not included here. No request headers or bodies were opened.
+The existing YouTube Music watch tab's preserved Network summary returned 250 entries, reaching the requested page-size cap; this is not a complete history. The list included repeated telemetry, image, advertising, and media requests. Signed media URLs, media paths, query values, and player request details are omitted. No request headers or bodies were opened.
 
-Unique non-media requests observed in that page history:
+Unique non-media YouTube Music requests visible in that summary:
 
 | Method | Host and path | Status | Role |
 |---|---|---:|---|
 | `POST` | `music.youtube.com/api/stats/qoe` | `204` | Playback quality telemetry. |
 | `POST` | `music.youtube.com/api/stats/watchtime` | `204` | Playback position/state telemetry. |
+| `POST` | `music.youtube.com/api/stats/playback` | `204` | Playback telemetry. |
+| `POST` | `music.youtube.com/api/stats/atr` | `204` | Playback telemetry. |
+| `GET` | `music.youtube.com/ptracking` | `204` | Playback tracking. |
 | `POST` | `music.youtube.com/youtubei/v1/log_event` | `200` | Event logging. |
 | `GET` | `music.youtube.com/verify_session` | `200` | Session verification. |
-| `GET` | `i.ytimg.com/vi/QYO6AlxiRE4/sddefault.jpg` | `200` | Video thumbnail. |
+| `GET` | `i.ytimg.com/vi/{video_id}/sddefault.jpg` | `200` | Video thumbnail. |
 
-This is a snapshot of one already-open watch page, not an exhaustive capture of all YouTube Music routes, features, or playback states. Query strings and session-specific values were deliberately dropped.
+Other visible request families included thumbnails from `yt3.googleusercontent.com` and advertising measurement from Google ad hosts; their per-item paths and identifiers are omitted. This is a snapshot of one already-open watch page, not an exhaustive capture of all YouTube Music routes, features, or playback states. Query strings and session-specific values were deliberately dropped.
 
 ## Upstream roles used by this service
 
